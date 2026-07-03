@@ -16,10 +16,13 @@ const BACK = {
 // Parallax art for the single "side" card that emerges from behind the main card.
 // Shared with the hero card's art for now — swap these for its own images later.
 // Three parallax depth layers for the side card (back → front).
+// Pre-rasterized WebP (from the source SVGs, 2600px wide): the browser re-rasterizes
+// SVG from vectors whenever a composited layer's scale changes — that was the stutter
+// in the expand/collapse flight. Bitmap resampling is a cheap GPU blit.
 const SIDE_ART = {
-  bg: "/sideCard/background.svg",
-  mid: "/sideCard/midground.svg",
-  fg: "/sideCard/foreground.svg",
+  bg: "/sideCard/background.webp",
+  mid: "/sideCard/midground.webp",
+  fg: "/sideCard/foreground.webp",
 };
 
 // ── Side-card size ── breadth in vmax; height is breadth × SIDE_ASPECT so the aspect
@@ -47,16 +50,13 @@ const SIDE_POLY: [number, number][] = [
 
 // Side-card emergence — it EXPANDS (grows) out from behind the main card, then slides
 // to the right and settles. Tune freely.
-// ── Layer centring ── each layer's FOCAL centre inside its artwork, as a fraction of
-// the image width (measured by scanning the layers on a canvas — not eyeballed):
-//   bg  0.464 → the sun disc (bright-pixel centroid; the layer is full-bleed opaque)
-//   mid 0.417 → the levitating rock (alpha-bbox centre; 8.3% LEFT of the artwork centre)
-//   fg  0.5   → KEEP the artwork's designed composition: it's a FRAME layer (mountains
-//               on the left + right edges, open middle) — recentring its mass pushed it
-//               left and hid a wall; 0.5 keeps both walls framing the mid/bg clearly.
-// The JS computes the exact object-position per layer for the current card shape.
-// The measured focal Y values (bg 0.371 / mid 0.522) drive the fixed CSS top nudges.
-const FOCUS = { bg: 0.464, mid: 0.417, fg: 0.5 };
+// ── Layer centring ── the three panoramas are ONE authored composition (the artist
+// already aligned rock-over-sun with the canyon walls framing them), so every layer
+// gets the SAME crop anchor — shifting them per-layer would break their alignment.
+// The anchor is the rock's centre (0.417 of the artwork width, alpha-scan measured):
+// the crop window centres on the rock in any card shape, and the sun sits slightly
+// right of it exactly as drawn. The JS computes the object-position per card shape.
+const ART_FOCUS_X = 0.417;
 
 const SIDE_START = 0.62;   // initial (visible) scale, tucked behind the main card
 const SIDE_BIG   = 1.12;   // overshoot — grows larger before settling
@@ -306,27 +306,23 @@ export default function About() {
           yPercent: 1.5, duration: 2.6, ease: "sine.inOut", yoyo: true, repeat: -1,
         });
       }
-      // Centre each layer's FOCAL POINT (sun / rock / canyon mass — not the artwork
-      // midpoint) in the card. object-fit:cover fits the wide panoramas by HEIGHT, so
-      // the horizontal crop window depends on the box shape — compute the
-      // object-position that puts the layer's focus at the box centre, per state.
+      // One SHARED crop for all three layers (they're a single authored composition):
+      // object-fit:cover fits the wide panoramas by HEIGHT, so the horizontal crop
+      // window depends on the box shape — compute the object-position that puts the
+      // rock anchor (ART_FOCUS_X) at the box centre, per state, same for every layer.
       // (boxW/boxH = the img box = 116% of the card, because of the -8% inset.)
-      const layerObjPos = (el: HTMLImageElement | null, fx: number, boxW: number, boxH: number) => {
-        const nw = el?.naturalWidth || 7349, nh = el?.naturalHeight || 2450;
+      const layerObjPos = (el: HTMLImageElement | null, boxW: number, boxH: number) => {
+        const nw = el?.naturalWidth || 2600, nh = el?.naturalHeight || 867;
         const scaledW = nw * (boxH / nh);              // cover → height-fit panorama
         if (scaledW <= boxW) return "50% 50%";         // no horizontal overflow to place
-        return `${(((boxW / 2 - fx * scaledW) / (boxW - scaledW)) * 100).toFixed(2)}% 50%`;
+        return `${(((boxW / 2 - ART_FOCUS_X * scaledW) / (boxW - scaledW)) * 100).toFixed(2)}% 50%`;
       };
-      const SIDE_LAYERS: [HTMLImageElement | null, number][] = [
-        [sbg as HTMLImageElement | null, FOCUS.bg],
-        [smid as HTMLImageElement | null, FOCUS.mid],
-        [sfg as HTMLImageElement | null, FOCUS.fg],
-      ];
+      const SIDE_LAYERS = [sbg, smid, sfg] as (HTMLImageElement | null)[];
       const applyLayerCenters = () => {
         if (sW <= 0) return;
         if (sideEl?.classList.contains("side-expanded")) return;   // expand tween owns it
-        for (const [el, fx] of SIDE_LAYERS)
-          if (el) el.style.objectPosition = layerObjPos(el, fx, sW * 1.16, sH * 1.16);
+        for (const el of SIDE_LAYERS)
+          if (el) el.style.objectPosition = layerObjPos(el, sW * 1.16, sH * 1.16);
       };
       applyLayerCenters();
       applySideClip();
@@ -380,9 +376,9 @@ export default function About() {
           sideEl.style.width = "";
           sideEl.style.height = "";
           sideEl.style.setProperty("--card-clip", "none");
-          // Aim the crops at their fullscreen focal positions ONCE, before the flight.
-          for (const [el, fx] of SIDE_LAYERS)
-            if (el) el.style.objectPosition = layerObjPos(el, fx, window.innerWidth * 1.16, window.innerHeight * 1.16);
+          // Aim the shared crop at its fullscreen position ONCE, before the flight.
+          for (const el of SIDE_LAYERS)
+            if (el) el.style.objectPosition = layerObjPos(el, window.innerWidth * 1.16, window.innerHeight * 1.16);
           const sx0 = dockRect.width / window.innerWidth;
           const sy0 = dockRect.height / window.innerHeight;
           const x0 = dockRect.left, y0 = dockRect.top;
@@ -409,7 +405,14 @@ export default function About() {
             },
           });
         } else {
-          const r = dockRect ?? sideEl.getBoundingClientRect();
+          // Collapse target from the LIVE ticker state (curX/curY/curS), not the rect
+          // captured at expand: the scrollbar can still move the page while Lenis is
+          // stopped, so a stale rect can be anywhere — this always lands on the spot
+          // the ticker will draw the docked card at.
+          const w1 = sW * side.curS, h1 = sH * side.curS;
+          const r = (sW > 0)
+            ? { left: side.curX - w1 / 2, top: side.curY - h1 / 2, width: w1, height: h1 }
+            : (dockRect ?? sideEl.getBoundingClientRect());
           const sx1 = r.width / window.innerWidth;
           const sy1 = r.height / window.innerHeight;
           const flight = { p: 0 };
@@ -577,10 +580,21 @@ export default function About() {
         window.removeEventListener("load", refresh);
         window.removeEventListener("mousemove", onMove);
         sideEl?.removeEventListener("click", toggleSide);
-        // If it unmounts while expanded (e.g. HMR), put the card back where React
-        // expects it, so React's removeChild doesn't throw.
-        if (sideEl && sideEl.parentElement === document.body && sideParent) {
-          sideParent.insertBefore(sideEl, sideNext);
+        // If it unmounts while expanded (e.g. an HMR update landing mid-expand), fully
+        // strip the expanded state — otherwise the class / cleared inline size /
+        // transforms stay stranded on the node (Fast Refresh keeps the same DOM) and
+        // the next session animates from garbage geometry.
+        if (sideEl) {
+          if (sideEl.parentElement === document.body && sideParent) {
+            sideParent.insertBefore(sideEl, sideNext);   // back where React expects it
+          }
+          if (sideEl.classList.contains("side-expanded")) {
+            sideEl.classList.remove("side-expanded");
+            sideEl.style.width = dockW;
+            sideEl.style.height = dockH;
+            if (layersEl) gsap.set(layersEl, { clearProps: "transform,transformOrigin" });
+            lenis?.start();
+          }
         }
         document.documentElement.classList.remove("grid-on");
       };
@@ -781,17 +795,10 @@ export default function About() {
              child under a clip-path leaves a 1px seam at the cutout edge. Rendering it
              inside the clip's layer makes the tab edge clean. */
         }
-        /* Vertical focal nudges — cover fits the panoramas by HEIGHT (no vertical
-           overflow), so vertical centring is a fixed top shift instead of
-           object-position: top% = -(8 + (focusY − 0.5) × 116), clamped to
-           [-14.5%, -1.5%] so the 116%-tall layer always covers the card with ≥1.5%
-           parallax headroom on both edges.
-             bg  (sun 0.371, wants +6.96%) → clamped to -1.5% (art lacks headroom to
-                 fully centre the sun; this is the safe maximum downshift)
-             mid (rock 0.522)              → -10.55% (exact centre)
-             fg  — no nudge: frame layer, keeps its designed composition */
-        .hs-bg  { z-index: 1; top: -1.5%; }
-        .hs-mid { z-index: 2; top: -10.55%; }
+        /* No per-layer vertical nudges: the three panoramas are one authored
+           composition — all keep the same -8% inset so they stay aligned 1:1. */
+        .hs-bg  { z-index: 1; }
+        .hs-mid { z-index: 2; }
         .hs-fg  { z-index: 3; }
 
         /* Padded to sit INSIDE the grid frame: left clears the vertical line
