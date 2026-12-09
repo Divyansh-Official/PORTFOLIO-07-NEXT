@@ -95,7 +95,7 @@ const displayFragmentShader = `
     vec4 bottomColor = texture2D(uBottomTexture, bottomUV);
 
     float threshold = 0.02;
-    float edgeWidth = 0.004 / uDpr;
+    float edgeWidth = 0.03; // soft edge: a hard edge on the low-res trail texture looked pixelated
 
     float t = smoothstep(threshold, threshold + edgeWidth, fluid);
 
@@ -149,7 +149,7 @@ export function useFluidEffect() {
     });
 
     renderer.setSize(getW(), getH());
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -161,7 +161,7 @@ export function useFluidEffect() {
     let lastMoveTime = 0;
 
     // ── Ping-pong render targets ───────────────────────────────────────────
-    const size = 500;
+    const size = 1024; // trail texture resolution (was 500 → blocky edges when stretched over the hero)
     const pingPongTargets = [
       new THREE.WebGLRenderTarget(size, size, {
         minFilter: THREE.LinearFilter,

@@ -93,7 +93,7 @@ const fragmentShader = `
 // handing off seamlessly to the collapse card at the top of the next section.
 // image: bg2 (revealed over the fluid bg). bottomFade: fraction of the canvas
 // bottom that fades to black so bg2 blends into the marquee/background below.
-const CONFIG = { image: "/hero/bg2.png", spread: .50, speed: 1.0, bottomFade: 0.16 };
+const CONFIG = { image: "/hero/bg2.png", spread: .50, speed: 2.5, bottomFade: 0.16 };
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
@@ -200,16 +200,18 @@ export function useHeroAnimation(
     if (heroHeader) {
       heroHeader.style.willChange = "transform";
 
-      gsap.to(heroHeader, {
-        yPercent: -25,
-        ease: "none",
-        scrollTrigger: {
-          trigger: hero,
-          start: "top top",
-          end: "bottom bottom",
-          scrub: 1,
-        },
-      });
+      // Disabled: this laggy (scrub: 1) parallax kept moving the hero texts
+      // after the scroll stopped, fighting the particle-morph handoff.
+      // gsap.to(heroHeader, {
+      //   yPercent: -25,
+      //   ease: "none",
+      //   scrollTrigger: {
+      //     trigger: hero,
+      //     start: "top top",
+      //     end: "bottom bottom",
+      //     scrub: 1,
+      //   },
+      // });
     }
 
     // ── SplitText word fade (only if an <h2> exists in the content) ───────────

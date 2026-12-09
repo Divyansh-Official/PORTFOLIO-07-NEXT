@@ -1,0 +1,13 @@
+# Heavy production files and personal reference photos stay local (never committed)
+references/
+blend/
+renders/
+exports/
+textures/
+*.blend
+*.blend1
+*.glb
+*.fbx
+*.exr
+.venv/
+tools/

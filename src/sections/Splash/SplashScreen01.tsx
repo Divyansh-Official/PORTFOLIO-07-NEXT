@@ -5,7 +5,7 @@ import info from "../../data/information.json";
 import loader from "../../lottieFiles/Loader.json";
 import server from "../../lottieFiles/Server.json";
 import wifi from "../../lottieFiles/Wifi.json";
-import deadpool from "../../lottieFiles/Deadpool.json";
+import loading12 from "../../lottieFiles/Loading12.json";
 import Lottie from "lottie-react";
 import StackedSections from "../StackedSections";
 
@@ -328,8 +328,8 @@ export default function SplashScreen01() {
           position: fixed;
           width: 100%;
           height: 100%;
-          background-color: #000000;
-          color: var(--base-200);
+          background-color: #ffffff;
+          color: #000000;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -351,7 +351,7 @@ export default function SplashScreen01() {
           width: 2.5rem;
           height: 2.5rem;
           padding: 0.25rem;
-          border: 1px dashed var(--base-200);
+          border: 1px dashed #000000;
           }
 
           #pb-loader {
@@ -370,8 +370,8 @@ export default function SplashScreen01() {
           position: fixed;
           width: 100%;
           height: 100svh;
-          background-color: #000000;
-          color: var(--base-100);
+          background-color: #ffffff;
+          color: #000000;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -573,7 +573,7 @@ export default function SplashScreen01() {
 
           {/* Deadpool Lottie — visual centrepiece, fades out when loading completes */}
           <Lottie id="pbc-logo"
-          animationData={deadpool}
+          animationData={loading12}
           loop={true}
           autoplay={true} />
 
@@ -587,9 +587,9 @@ export default function SplashScreen01() {
           <div className="pbc-svg-strokes">
             <svg viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
               {/* Track ring: full-circle reference stroke (dark, always present) */}
-              <circle className="stroke-track"    cx="160" cy="160" r="155" stroke="#2b2b2b" strokeWidth="2" strokeDasharray="974" strokeDashoffset="974" />
+              <circle className="stroke-track"    cx="160" cy="160" r="155" stroke="#d4d4d4" strokeWidth="2" strokeDasharray="974" strokeDashoffset="974" />
               {/* Progress ring: animated white stroke that fills as "loading" proceeds */}
-              <circle className="stroke-progress" cx="160" cy="160" r="155" stroke="#fff"    strokeWidth="2" strokeDasharray="974" strokeDashoffset="974" />
+              <circle className="stroke-progress" cx="160" cy="160" r="155" stroke="#000"    strokeWidth="2" strokeDasharray="974" strokeDashoffset="974" />
             </svg>
           </div>
         </div>

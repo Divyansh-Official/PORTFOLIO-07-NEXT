@@ -1,6 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
+// import dynamic from "next/dynamic";
 import Hero from "./Hero";
 
 /**
@@ -11,13 +11,13 @@ import Hero from "./Hero";
  * section markup) is loaded lazily on the client instead of bloating the
  * initial bundle / SSR payload — the splash plays while these chunks arrive.
  */
-const Marquee = dynamic(() => import("./Marquee"));
-const About = dynamic(() => import("./About"));
-const Skills = dynamic(() => import("./Skills"));
-const Projects = dynamic(() => import("./Projects"));
-const Qualifications = dynamic(() => import("./Qualifications"));
-const Achievements = dynamic(() => import("./Achievements"));
-const Contact = dynamic(() => import("./Contact"));
+// const Marquee = dynamic(() => import("./Marquee"));
+// const About = dynamic(() => import("./About"));
+// const Skills = dynamic(() => import("./Skills"));
+// const Projects = dynamic(() => import("./Projects"));
+// const Qualifications = dynamic(() => import("./Qualifications"));
+// const Achievements = dynamic(() => import("./Achievements"));
+// const Contact = dynamic(() => import("./Contact"));
 
 export default function StackedSections() {
   return (
@@ -31,7 +31,7 @@ export default function StackedSections() {
           position: relative;
           z-index: 1;
           background: var(--bg);
-          margin-bottom: 100vh;
+          /* margin-bottom: 100vh; */
         }
         .footer-reveal {
           position: fixed;
@@ -43,17 +43,17 @@ export default function StackedSections() {
 
       <div className="site-content">
         <Hero />
-        <Marquee />
+        {/* <Marquee />
         <About />
         <Skills />
         <Projects />
         <Qualifications />
-        <Achievements />
+        <Achievements /> */}
       </div>
 
-      <div className="footer-reveal">
+      {/* <div className="footer-reveal">
         <Contact />
-      </div>
+      </div> */}
     </>
   );
 }

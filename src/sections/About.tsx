@@ -100,15 +100,27 @@ export default function About() {
       // Rounded card via clip-path: path() — quadratic-curve rounding on the outer
       // corners, the folder-tab notch at the TOP-LEFT, and a diagonal BEVEL cut at
       // the BOTTOM-RIGHT only (top + bottom-left are left untouched).
-      const buildPath = (sp: number) => {
+      //
+      // `mirror` reflects the silhouette across the vertical centre line (x → W-x).
+      // The cutouts are a physical cut through the card, so turning it over has to
+      // carry them to the opposite side — tab top-left → top-right, bevel
+      // bottom-right → bottom-left. The BACK face uses the mirrored path for
+      // exactly that reason; see the note where --card-clip-back is set.
+      const buildPath = (sp: number, mirror = false) => {
         const R = sp * 40, nr = sp * 16;
         const nw = sp * 210, nh = sp * 105;  // top-left folder-tab notch (a bit bigger)
         const bv = sp * 130;                 // bottom-right bevel — diagonal corner cut
-        const pts: [number, number][] = [
+        const raw: [number, number][] = [
           [nw, 0], [W, 0],
           [W, H - bv], [W - bv, H],          // bottom-right BEVEL (diagonal)
           [0, H], [0, nh], [nw, nh],         // bottom-left → top-left notch
         ];
+        // Reflecting x keeps every vertex's neighbours intact, so the corner
+        // radii below still line up index-for-index; only the winding flips,
+        // which path()'s nonzero fill rule doesn't care about.
+        const pts: [number, number][] = mirror
+          ? raw.map(([x, y]) => [W - x, y] as [number, number])
+          : raw;
         const radii = [nr, R, nr, nr, R, nr, nr];
         const n = pts.length;
         let d = "";
@@ -229,7 +241,20 @@ export default function About() {
 
       // Apply the fixed notched clip once, and re-measure/re-apply on refresh. Set
       // it on the STAGE (the side card overrides its own --card-clip via applySideClip).
-      const setClip = () => { (stage ?? card).style.setProperty("--card-clip", `path("${buildPath(1)}")`); };
+      //
+      // --card-clip-back is the SAME silhouette mirrored, and it exists because of
+      // how the flip is built: .hc-back carries a baked-in rotateY(180deg), so once
+      // the card reaches rotateY(-180) the back's net transform is identity — its
+      // local axes line up with the screen. Drawing the front's path there would
+      // park the folder tab back at the top-left, i.e. a different card rather than
+      // this one turned over. Feeding it the mirrored path puts the tab at the
+      // top-right and the bevel at the bottom-left, which is where a real cut lands
+      // after a flip. (The back's CONTENT stays unmirrored, as printed backs do.)
+      const setClip = () => {
+        const el = stage ?? card;
+        el.style.setProperty("--card-clip", `path("${buildPath(1)}")`);
+        el.style.setProperty("--card-clip-back", `path("${buildPath(1, true)}")`);
+      };
       setClip();
       gsap.set(card, { scale: START_SCALE, force3D: true });
       if (backContent) gsap.set(backContent, { opacity: 0 });
@@ -258,6 +283,7 @@ export default function About() {
         const imgScale = 1 + it * (IMG_COVER - 1);
         if (Math.abs(imgScale - lastImg) > 0.0008) {
           if (fg) gsap.set(fg, { scale: imgScale, force3D: true });
+          if (mid) gsap.set(mid, { scale: imgScale, force3D: true });
           if (bg) gsap.set(bg, { scale: imgScale, force3D: true });
           lastImg = imgScale;
         }
@@ -273,11 +299,15 @@ export default function About() {
       gsap.ticker.add(transformTick);
 
       // ── Cursor parallax on the front image layers (foreground moves more than
-      //    background → depth). quickTo lerps for buttery, precise tracking. ──────
+      //    midground, which moves more than background → depth). quickTo lerps for
+      //    buttery, precise tracking; the deeper the layer, the longer its lerp. ───
       const fg = card.querySelector(".hc-fg-img") as HTMLElement | null;
+      const mid = card.querySelector(".hc-mid-img") as HTMLElement | null;
       const bg = card.querySelector(".hc-bg-img") as HTMLElement | null;
       const fgX = fg ? gsap.quickTo(fg, "x", { duration: 0.5, ease: "power3.out" }) : null;
       const fgY = fg ? gsap.quickTo(fg, "y", { duration: 0.5, ease: "power3.out" }) : null;
+      const midX = mid ? gsap.quickTo(mid, "x", { duration: 0.55, ease: "power3.out" }) : null;
+      const midY = mid ? gsap.quickTo(mid, "y", { duration: 0.55, ease: "power3.out" }) : null;
       const bgX = bg ? gsap.quickTo(bg, "x", { duration: 0.6, ease: "power3.out" }) : null;
       const bgY = bg ? gsap.quickTo(bg, "y", { duration: 0.6, ease: "power3.out" }) : null;
       // (The whole card's cursor "repel" tilt is driven in the transform ticker via
@@ -452,6 +482,7 @@ export default function About() {
         const dx = gsap.utils.clamp(-0.5, 0.5, (ev.clientX - vw / 2) / mW);
         const dy = gsap.utils.clamp(-0.5, 0.5, (ev.clientY - vh / 2) / mH);
         fgX?.(-dx * 50); fgY?.(-dy * 18);     // foreground (panorama → mostly horizontal)
+        midX?.(-dx * 32); midY?.(-dy * 12);   // midground (moon + birds sit between)
         bgX?.(-dx * 20); bgY?.(-dy * 7);      // background (subtler depth)
         // Repel in Z (docked only): the side nearest the cursor tips AWAY. Cursor to
         // the right → right edge recedes (+rotateY); cursor low → bottom recedes.
@@ -687,7 +718,9 @@ export default function About() {
         .hc-back-clip {
           position: absolute;
           inset: 0;
-          clip-path: var(--card-clip, none);   /* same notched/bevel shape as the front */
+          /* MIRRORED silhouette — the same physical cut seen from the other side
+             (tab top-right, bevel bottom-left). See setClip() for why. */
+          clip-path: var(--card-clip-back, none);
           overflow: hidden;
           background: #0b0b12;
         }
@@ -753,13 +786,15 @@ export default function About() {
           overflow: hidden;
           backface-visibility: hidden;
         }
-        /* Two stacked image layers (cover-fit, oversized so the cursor parallax
-           never reveals the card edges). foreground sits above background. */
+        /* Three stacked image layers (cover-fit, oversized so the cursor parallax
+           never reveals the card edges): background sky → midground (moon + birds)
+           → foreground treeline. All three are the SAME 3840×2160 composition, so
+           they share the identical box and stay aligned 1:1 at any card size. */
         .hc-layers { position: absolute; inset: 0; }
         /* contain → the WHOLE 2:1 panorama is shown (not center-cropped). The card
            is taller than 16:9, so at full-screen the letterbox bands fall off-screen
            and the image fills the view; the small docked square shows them (dark). */
-        .hc-bg-img, .hc-fg-img {
+        .hc-bg-img, .hc-mid-img, .hc-fg-img {
           position: absolute;
           inset: -4%;                 /* small headroom for the cursor parallax */
           width: 108%;
@@ -772,8 +807,10 @@ export default function About() {
           will-change: transform;
           backface-visibility: hidden;
         }
-        .hc-fg-img { z-index: 1; }
-        .hc-card-content { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+        .hc-bg-img  { z-index: 1; }
+        .hc-mid-img { z-index: 2; }
+        .hc-fg-img  { z-index: 3; }
+        .hc-card-content { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 
         /* ── Side card: 3 parallax depth layers ───────────────────────────────
            cover-fit so the wide (3:1) panorama fills the portrait card with minimal
@@ -852,9 +889,11 @@ export default function About() {
             <div className="hc-clip">
               <div className="hc-layers">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="hc-bg-img" src="/card/beforeFlip/background.svg" alt="" />
+                <img className="hc-bg-img" src="/card/beforeFlip/background.png" alt="" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="hc-fg-img" src="/card/beforeFlip/foreground.svg" alt="" />
+                <img className="hc-mid-img" src="/card/beforeFlip/midground.png" alt="" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="hc-fg-img" src="/card/beforeFlip/foreground.png" alt="" />
               </div>
             </div>
             <div className="hc-card-content" />

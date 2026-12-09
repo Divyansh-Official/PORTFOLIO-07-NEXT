@@ -1,87 +1,51 @@
 import BasicNavigationBar from "../components/nav/navBar";
 import info from "../data/information.json";
-import icons from "../data/icons.json";
 import Introduction from "./Introduction";
 import { useRef, useState, useEffect } from "react";
 import gsap from "gsap";
 import { useHeroAnimation } from "../hooks/useHeroAnimation";
 import { use3dElement } from "../hooks/use3dElement";
 import { useFluidEffect } from "../hooks/useFluidEffect";
+import { useParticleMorph, type MorphPair } from "../hooks/useParticleMorph";
 
-// ─── Liquid-glass button ──────────────────────────────────────────────────────
-// SVG feDisplacementMap distortion + specular highlight that tracks the cursor.
-// Renders an <a> when `href` is provided, otherwise a <button>.
-const GlassButton = ({
+// ─── CTA button ───────────────────────────────────────────────────────────────
+// Primary = solid crimson, secondary = outline. Inline SVG icons (currentColor)
+// so they stay crisp and match the text. Keeps the .glass-button class because
+// the entrance animation targets it.
+const ICONS = {
+  hire: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M3 13h18" />
+    </svg>
+  ),
+  contact: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 17 17 7" />
+      <path d="M8 7h9v9" />
+    </svg>
+  ),
+};
+
+const CtaButton = ({
   children,
   href,
   icon,
+  variant = "primary",
+  ref,
 }: {
   children: React.ReactNode;
-  href?: string;
-  icon?: string;
-}) => {
-  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    const specular = e.currentTarget.querySelector(".glass-specular") as HTMLElement;
-    if (specular) {
-      specular.style.background = `radial-gradient(
-        circle at ${x}px ${y}px,
-        rgba(255,255,255,0.18) 0%,
-        rgba(230,0,18,0.10) 30%,
-        rgba(255,255,255,0) 60%
-      )`;
-    }
-  };
-
-  const handleMouseLeave = (e: React.MouseEvent<HTMLElement>) => {
-    const filter = document.querySelector("#glass-distortion feDisplacementMap");
-    if (filter) filter.setAttribute("scale", "77");
-
-    const specular = e.currentTarget.querySelector(".glass-specular") as HTMLElement;
-    if (specular) specular.style.background = "none";
-  };
-
-  const inner = (
-    <>
-      <div className="glass-filter" />
-      <div className="glass-overlay" />
-      <div className="glass-specular" />
-      <div className="glass-content">
-        {icon && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="glass-icon" src={icon} alt="" aria-hidden="true" />
-        )}
-        <span>{children}</span>
-      </div>
-    </>
-  );
-
-  if (href) {
-    return (
-      <a
-        className="glass-button"
-        href={href}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-      >
-        {inner}
-      </a>
-    );
-  }
-
-  return (
-    <button
-      className="glass-button"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-    >
-      {inner}
-    </button>
-  );
-};
+  href: string;
+  icon: keyof typeof ICONS;
+  variant?: "primary" | "ghost";
+  ref?: React.Ref<HTMLAnchorElement>;
+}) => (
+  <a className={`glass-button cta-${variant}`} href={href} ref={ref}>
+    <span className="cta-label">{children}</span>
+    <span className="cta-icon">{ICONS[icon]}</span>
+  </a>
+);
 
 export default function Hero() {
   const heroRef = useRef<HTMLElement>(null);
@@ -91,6 +55,12 @@ export default function Hero() {
   const rightNameRef = useRef<HTMLHeadingElement>(null);
   const darkSloganRef = useRef<HTMLParagraphElement>(null);
   const statementRef = useRef<HTMLDivElement>(null);
+  // Dark-zone copies the particles reassemble into + the overlay canvas
+  const leftNameRef = useRef<HTMLHeadingElement>(null);
+  const arcAnchorRef = useRef<HTMLDivElement>(null); // chest spot the arc reactor forms on
+  const morphCanvasRef = useRef<HTMLCanvasElement>(null);
+  const hireRef = useRef<HTMLAnchorElement>(null);
+  const contactRef = useRef<HTMLAnchorElement>(null);
   const ctaWrapRef = useRef<HTMLDivElement>(null);
   const canvasRefInteractiveBG = useFluidEffect();
 
@@ -230,24 +200,12 @@ export default function Hero() {
     const heroEl = heroRef.current;
     if (!heroEl) return;
 
-    type Group = { o: ((v: number) => void)[]; y: ((v: number) => void)[]; n: number; rise: number };
-    const makeGroup = (root: HTMLElement | null, sel: string, rise: number): Group | null => {
-      const chars = root ? Array.from(root.querySelectorAll<HTMLElement>(sel)) : [];
-      if (!chars.length) return null;
-      return {
-        o: chars.map((c) => gsap.quickSetter(c, "opacity") as (v: number) => void),
-        y: chars.map((c) => gsap.quickSetter(c, "y", "px") as (v: number) => void),
-        n: chars.length,
-        rise,
-      };
-    };
-    const groups = [
-      makeGroup(rightNameRef.current, ".rn-char", 26),
-      makeGroup(darkSloganRef.current, ".ds-char", 14),
-    ].filter(Boolean) as Group[];
-    if (!groups.length) return;
-
+    // Chars are looked up on every update: the splash's SplitText rewrites the
+    // contents of every .hero h1 after mount, so cached nodes go stale.
+    const RISE = 26;
     const update = () => {
+      const chars = rightNameRef.current?.querySelectorAll<HTMLElement>(".rn-char");
+      if (!chars || !chars.length) return;
       const maxScroll = Math.max(1, heroEl.offsetHeight - window.innerHeight);
       const raw = window.scrollY / maxScroll; // 0..1 over the hero scroll
       // DELAY: stays hidden until START of the scroll, then resolves over SPAN
@@ -255,15 +213,13 @@ export default function Hero() {
       const START = 0.6;  // ← nothing appears until 60% scrolled (tune the delay)
       const SPAN = 0.2;   // ← then resolves over the next 20%
       const progress = Math.min(Math.max((raw - START) / SPAN, 0), 1);
-      for (const g of groups) {
-        for (let i = 0; i < g.n; i++) {
-          const cp = i / g.n;
-          const ncp = (i + 1) / g.n;
-          const v = progress >= ncp ? 1 : progress >= cp ? (progress - cp) / (ncp - cp) : 0;
-          g.o[i](v);
-          g.y[i]((1 - v) * g.rise);
-        }
-      }
+      const n = chars.length;
+      chars.forEach((c, i) => {
+        const cp = i / n, ncp = (i + 1) / n;
+        const v = progress >= ncp ? 1 : progress >= cp ? (progress - cp) / (ncp - cp) : 0;
+        c.style.opacity = String(v);
+        c.style.transform = `translateY(${(1 - v) * RISE}px)`;
+      });
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -280,7 +236,8 @@ export default function Hero() {
     const btns = Array.from(ctaWrap.querySelectorAll<HTMLElement>(".glass-button"));
 
     // Hide them up-front (behind the splash) so they never flash before entering.
-    gsap.set(lines, { yPercent: 120, opacity: 0 });
+    // statement lines stay put: they're only ever shown as particles (useParticleMorph)
+    void lines;
     gsap.set(btns, { y: 26, opacity: 0 });
 
     let played = false;
@@ -289,8 +246,7 @@ export default function Hero() {
       played = true;
       // REVEAL: each word rises out of its mask + fades in, staggered.
       gsap.timeline()
-        .to(lines, { yPercent: 0, opacity: 1, duration: 1.15, ease: "power4.out", stagger: 0.14 })
-        .to(btns, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out", stagger: 0.12 }, "-=0.7");
+        .to(btns, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out", stagger: 0.12, delay: 0.6 });
     };
 
     // Fire when the splash signals it's gone (or immediately if it already did).
@@ -308,29 +264,120 @@ export default function Hero() {
     };
   }, []);
 
-  // ── Scroll: the statement drifts up + fades as you scroll through the hero ────
+  // ── Face-anchored layout: statement + buttons hug the right side of the face ──
+  // The hero image (3840×2160) is cover-fitted to the whole .hero by the fluid
+  // shader, so its on-screen position changes with every screen ratio. We redo the
+  // same cover math here and place the group in IMAGE space (right of the head),
+  // sizing the statement to the free width so it never runs off-screen or onto the body.
   useEffect(() => {
     const heroEl = heroRef.current;
-    const statement = statementRef.current;
-    if (!heroEl || !statement) return;
+    const st = statementRef.current;
+    const cta = ctaWrapRef.current;
+    if (!heroEl || !st || !cta) return;
 
-    const setY = gsap.quickSetter(statement, "y", "px") as (v: number) => void;
-    const setO = gsap.quickSetter(statement, "opacity") as (v: number) => void;
-    const onScroll = () => {
-      const max = Math.max(1, heroEl.offsetHeight - window.innerHeight);
-      const p = Math.min(window.scrollY / max, 1);
-      setY(-p * 150);                       // parallax drift upward as you scroll
-      setO(Math.max(0, 1 - p * 1.8));       // fade out before the right name appears
+    const IMG_W = 3840, IMG_H = 2160;
+    const FACE = { right: 0.565, top: 0.1, bottom: 0.38 }; // head bounds in image UVs
+    const ARC = { u: 0.5, v: 0.555, size: 0.06 };         // sternum + reactor diameter (image UVs)
+    const CTA_GAP = 26;
+
+    const layout = () => {
+      const W = heroEl.offsetWidth, H = heroEl.offsetHeight, vh = window.innerHeight;
+      const scale = Math.max(W / IMG_W, H / IMG_H);
+      const sw = IMG_W * scale, sh = IMG_H * scale;
+      const ox = (W - sw) / 2, oy = (H - sh) / 2;
+      const faceR = ox + FACE.right * sw;
+      const faceTop = oy + FACE.top * sh;
+      const faceBot = Math.min(oy + FACE.bottom * sh, vh * 0.85);
+
+      const gap = Math.max(24, W * 0.025);
+      const margin = Math.max(28, W * 0.05);
+      const left = faceR + gap;
+      const availW = Math.max(160, W - left - margin);
+
+      cta.style.maxWidth = `${availW}px`;
+      const ctaH = cta.offsetHeight;
+
+      st.style.left = "0px";
+      st.style.fontSize = "100px";
+      const w100 = st.scrollWidth, h100 = st.scrollHeight;
+      const availH = faceBot - faceTop - ctaH - CTA_GAP;
+      const size = Math.max(28, Math.min((100 * availW) / w100, (100 * availH) / h100, 128));
+      const stH = (h100 * size) / 100;
+
+      const groupH = stH + CTA_GAP + ctaH;
+      let top = (faceTop + faceBot) / 2 - groupH / 2;
+      top = Math.max(90, Math.min(top, vh - 90 - groupH));
+
+      st.style.fontSize = `${size}px`;
+      st.style.left = cta.style.left = `${left}px`;
+      st.style.top = `${top}px`;
+      cta.style.top = `${top + stH + CTA_GAP}px`;
+      st.style.visibility = cta.style.visibility = "visible";
+
+      // Arc reactor anchor: centre of the sternum in the (dark-zone) image,
+      // sized relative to the body so it reads like Iron Man's.
+      const arc = arcAnchorRef.current;
+      if (arc) {
+        const d = ARC.size * sw;
+        arc.style.width = arc.style.height = `${d}px`;
+        arc.style.left = `${ox + ARC.u * sw - d / 2}px`;
+        arc.style.top = `${oy + ARC.v * sh - d / 2}px`;
+      }
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+
+    layout();
+    document.fonts?.ready.then(layout);
+    const ro = new ResizeObserver(layout);
+    ro.observe(heroEl);
+    window.addEventListener("resize", layout);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", layout);
+    };
   }, []);
+
+  // ── Hire Me / Contact simply fade out with scroll (no particles) ──────────────
+  useEffect(() => {
+    const update = () => {
+      const wrap = ctaWrapRef.current, hero = heroRef.current;
+      if (!wrap || !hero) return;
+      const max = Math.max(1, hero.offsetHeight - window.innerHeight);
+      const raw = Math.min(Math.max(-hero.getBoundingClientRect().top / max, 0), 1);
+      const t = Math.min(Math.max(raw / 0.08, 0), 1);
+      const o = 1 - t * t * (3 - 2 * t);
+      wrap.style.opacity = String(o);
+      wrap.style.pointerEvents = o < 0.3 ? "none" : "";
+    };
+    update();
+    const lenis = (window as Window & { __lenis?: { on: (e: string, f: () => void) => () => void } }).__lenis;
+    const off = lenis?.on?.("scroll", update);
+    window.addEventListener("scroll", update, { passive: true });
+    return () => { off?.(); window.removeEventListener("scroll", update); };
+  }, []);
+
+  // ── Particle morph: as the hero scrolls, these texts burst into 3D particles,
+  // fall down the page and reassemble in the dark-zone frame. The slogan lands
+  // as WELCOME TO THE DARK ZONE (replacing its old separate reveal).
+  const [morphPairs] = useState<MorphPair[]>(() => [
+    // Name + statement are shown AS particles from the start (restParticles) and
+    // pour down into a loose cloud on the chest; the reactor is only built from
+    // it once the dark image covers most of the screen (BUILD in useParticleMorph).
+    { src: leftNameRef, tgt: arcAnchorRef, tgtModel: true, restParticles: true, mode: "stroke", count: 9000, size: 2.1,
+      colA: "#f4f4f4", colB: "#9be8ff", from: 0.03, to: 0.46 },
+    { src: statementRef, tgt: arcAnchorRef, tgtModel: true, restParticles: true, mode: "stroke", count: 11000, size: 2.0,
+      colA: "#ffffff", colB: "#9be8ff", from: 0.05, to: 0.48 },
+    // The red-zone slogan becomes the dark-zone slogan.
+    { src: headlineRef, tgt: darkSloganRef, mode: "fill", count: 4000, size: 1.8,
+      colA: "#ffd6d9", colB: "#d6c0ff", from: 0.45, to: 0.9 },
+  ]);
+  useParticleMorph(heroRef, morphCanvasRef, morphPairs);
 
   useHeroAnimation(heroRef, canvasRef, contentRef);
 
   return (
     <section className="hero" ref={heroRef}>
+      {/* Fixed overlay the morph particles are drawn on */}
+      <canvas className="morph-canvas" ref={morphCanvasRef} aria-hidden="true" />
       <style>{`
         @import url('https://fonts.cdnfonts.com/css/ica-rubrik-black');
 
@@ -433,6 +480,16 @@ export default function Hero() {
           will-change: opacity, transform;
         }
 
+        .arc-anchor { position: absolute; pointer-events: none; }
+        .morph-canvas {
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          pointer-events: none;
+          z-index: 6;
+        }
+
         @media (max-width: 1000px) {
           .header-name { left: 50%; transform: translateX(-50%); top: 24px; }
           .header-name h1 { -webkit-text-stroke-width: 1.5px; }
@@ -443,78 +500,68 @@ export default function Hero() {
            ▼ POSITION KNOBS — move the whole pair:
              --cta-x  horizontal  (negative = left,  positive = right)
              --cta-y  vertical    (positive = down,  negative = up) */
+        /* Positioned by the face-anchored layout effect (left/top/max-width set in JS):
+           sits directly under the statement, to the right of the face, never over the body. */
         .engagment-button {
-          --cta-x: -17vw;
-          --cta-y: 100px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          align-items: center;
-          gap: 0.7rem;
-          z-index: 10;
-          transform: translate(var(--cta-x), var(--cta-y));
-        }
-        .engagment-button .glass-button {
-          width: clamp(150px, 11vw, 178px);   /* narrower breadth */
-          padding: 10px 18px;
-          justify-content: center;
-        }
-
-        .glass-button {
-          --bg-color: rgba(255, 255, 255, 0.22);
-          --highlight: rgba(255, 255, 255, 0.7);
-          --text: #ffffff;
-          position: relative;
-          padding: 12px 26px;
-          border: 1px solid rgba(230, 0, 18, 0.35);
-          border-radius: 999px;
-          cursor: pointer;
-          overflow: hidden;
-          background: transparent;
-          transition: transform 0.2s ease, border-color 0.2s ease;
-          outline: none;
-          text-decoration: none;
-          display: inline-flex;
-        }
-        .glass-button:hover { transform: scale(1.05); border-color: var(--accent); }
-        .glass-button:active { transform: scale(0.95); }
-
-        .glass-filter, .glass-overlay, .glass-specular {
           position: absolute;
-          inset: 0;
-          border-radius: inherit;
-          pointer-events: none;
+          left: 0;
+          top: 0;
+          display: flex;
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 0.75rem;
+          z-index: 10;
+          visibility: hidden;
         }
-        .glass-filter {
-          z-index: 1;
-          backdrop-filter: blur(4px);
-          filter: url(#glass-distortion) saturate(120%) brightness(1.15);
-        }
-        .glass-overlay { z-index: 2; background: var(--bg-color); }
-        .glass-specular { z-index: 3; box-shadow: inset 1px 1px 1px var(--highlight); transition: background 0.1s ease; }
-        .glass-content {
+        .glass-button {
           position: relative;
-          z-index: 4;
           display: inline-flex;
           align-items: center;
-          gap: 0.5rem;
-          color: var(--text);
+          gap: 0.65rem;
+          height: 46px;
+          padding: 0 0.6rem 0 1.25rem;
+          border-radius: 6px;
           font-family: "Instrument Sans", sans-serif;
           font-weight: 600;
-          font-size: 0.95rem;
-          letter-spacing: 0.02em;
+          font-size: 0.82rem;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          text-decoration: none;
+          color: #fff;
+          white-space: nowrap;
+          transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
         }
-        /* Scoped selector (.glass-content .glass-icon) so it out-specifies the
-           global ".hero img { width:100% }" rule that was stretching the icon.
-           --cta-icon is the size knob for the button icons. */
-        .glass-content .glass-icon {
-          --cta-icon: 1.05em;
-          width: var(--cta-icon);
-          height: var(--cta-icon);
-          object-fit: contain;
-          display: block;
-          flex: none;
+        .cta-icon {
+          display: grid;
+          place-items: center;
+          width: 30px;
+          height: 30px;
+          border-radius: 4px;
+          transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.25s ease;
         }
+        .cta-icon svg { width: 16px; height: 16px; display: block; }
+        .glass-button:hover .cta-icon { transform: translateX(3px); }
+
+        .cta-primary {
+          background: var(--accent);
+          border: 1px solid var(--accent);
+          box-shadow: 0 8px 28px -10px rgba(230, 0, 18, 0.75);
+        }
+        .cta-primary .cta-icon { background: rgba(0, 0, 0, 0.22); }
+        .cta-primary:hover { background: var(--accent-2); border-color: var(--accent-2); box-shadow: 0 10px 34px -8px rgba(255, 45, 63, 0.85); }
+
+        .cta-ghost {
+          background: rgba(0, 0, 0, 0.28);
+          border: 1px solid rgba(255, 255, 255, 0.55);
+          -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+        }
+        .cta-ghost .cta-icon { background: rgba(255, 255, 255, 0.12); }
+        .cta-ghost:hover { background: #fff; color: #000; border-color: #fff; }
+        .cta-ghost:hover .cta-icon { background: rgba(0, 0, 0, 0.08); }
+
+        .glass-button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
         .hero-canvas { position: absolute; bottom: 0; width: 100%; height: 100%; pointer-events: none; }
         .hero-bg {
@@ -564,11 +611,9 @@ export default function Hero() {
           z-index: 5;
           pointer-events: none;
         }
-        .heroSloganDark .ds-char {
-          display: inline-block;
-          opacity: 0;                 /* hidden until the scroll reveal — never flashes in */
-          will-change: opacity, transform;
-        }
+        .heroSloganDark .ds-char { display: inline-block; }
+        /* Morph targets start hidden; the particle morph fades them in on landing */
+        .heroSloganDark { opacity: 0; }
         @media (max-width: 1000px) {
           .heroSloganDark { display: none; }
         }
@@ -580,10 +625,13 @@ export default function Hero() {
         .hero-statement {
           --statement-size: clamp(2.6rem, 7vw, 8rem);
           --statement-font: 'ICA Rubrik', 'Anton', 'Barlow Condensed', sans-serif;
+          /* left/top/font-size are set by the face-anchored layout effect */
           position: absolute;
-          right: 4%;
-          bottom: 50%;
-          text-align: right;
+          left: 0;
+          top: 0;
+          text-align: left;
+          white-space: nowrap;
+          visibility: hidden;
           pointer-events: none;
           font-family: var(--statement-font);
           font-weight: 800;
@@ -603,19 +651,9 @@ export default function Hero() {
         }
         .hero-statement .hs-mask { display: block; overflow: hidden; }
         .hero-statement .hs-line { display: block; will-change: transform; }
-        @media (max-width: 700px) {
-          .hero-statement { --statement-size: clamp(2rem, 12vw, 3.4rem); right: 6%; bottom: 24%; -webkit-text-stroke-width: 1.1px; }
-        }
       `}</style>
 
       <BasicNavigationBar />
-
-      <svg style={{ display: "none" }}>
-        <filter id="glass-distortion">
-          <feTurbulence type="turbulence" baseFrequency="0.008" numOctaves="2" result="noise" />
-          <feDisplacementMap in="SourceGraphic" in2="noise" scale="77" />
-        </filter>
-      </svg>
 
       <div className="hero-bg" style={clipPath ? { clipPath } : {}}>
         <canvas
@@ -628,12 +666,12 @@ export default function Hero() {
 
         <div className="hero-header">
           <div className="header-name">
-            <h1>{info.creativeFirstName}</h1>
+            <h1 ref={leftNameRef} style={{ opacity: 0 }}>{info.creativeFirstName}</h1>
           </div>
 
           <div className="engagment-button" ref={ctaWrapRef}>
-            <GlassButton href={info.ctaPrimary.href} icon={icons.hire}>{info.ctaPrimary.label}</GlassButton>
-            <GlassButton href={info.ctaSecondary.href} icon={icons.contact}>{info.ctaSecondary.label}</GlassButton>
+            <CtaButton href={info.ctaPrimary.href} icon="hire" ref={hireRef}>{info.ctaPrimary.label}</CtaButton>
+            <CtaButton href={info.ctaSecondary.href} icon="contact" variant="ghost" ref={contactRef}>{info.ctaSecondary.label}</CtaButton>
           </div>
 
           <p className="heroSlogan" ref={headlineRef} aria-label={info.slogan}>
@@ -643,7 +681,7 @@ export default function Hero() {
           {/* KEEP PROTECT REIMAGINE — on the MAIN background (this header layer,
               under the bg2 dissolve). Stroke-outline letters reveal the bg1 image;
               rises in after the splash and drifts/fades with scroll. */}
-          <div className="hero-statement" ref={statementRef} aria-label={info.heroStatement.join(" ")}>
+          <div className="hero-statement" ref={statementRef} style={{ opacity: 0 }} aria-label={info.heroStatement.join(" ")}>
             {info.heroStatement.map((word, i) => (
               <span className="hs-mask" key={i}>
                 <span className="hs-line">{word}</span>
@@ -656,6 +694,7 @@ export default function Hero() {
 
         {/* Same name, right side — anchored OVER the bg2 canvas (rendered after it),
             rises + dissolves in with scroll, like the old Introduction text */}
+        {/* Right-side name removed for now (kept for later redesign)
         <div className="header-name header-name-right">
           <h1 ref={rightNameRef} aria-label={info.creativeLastName}>
             {Array.from(info.creativeLastName).map((ch, i) => (
@@ -663,6 +702,11 @@ export default function Hero() {
             ))}
           </h1>
         </div>
+        */}
+
+        {/* Invisible box on the chest where the arc reactor forms (sized in JS) */}
+        <div className="arc-anchor" ref={arcAnchorRef} aria-hidden="true" />
+
 
         {/* DARK ZONE slogan — over bg2, resolves char-by-char with scroll like the right name */}
         <p className="heroSloganDark" ref={darkSloganRef} aria-label={info.slogan2}>

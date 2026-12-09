@@ -6,6 +6,7 @@ import FireAssistant from "@/src/components/FireAssistant";
 import MobileGate from "@/src/components/MobileGate";
 import SectionTransition from "@/src/components/SectionTransition";
 import GridFrame from "@/src/components/GridFrame";
+import TextPixelHover from "@/src/components/TextPixelHover";
 
 export default function Home() {
   return (
@@ -23,6 +24,8 @@ export default function Home() {
         <SectionTransition />
         {/* Technical grid-line frame (fades in once the card docks). */}
         <GridFrame />
+        {/* Block-pixel blur on whatever text the cursor is over. */}
+        <TextPixelHover />
       </main>
     </MobileGate>
   );

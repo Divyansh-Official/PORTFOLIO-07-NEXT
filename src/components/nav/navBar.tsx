@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import info from "../../data/information.json";
 
 type LenisLike = {
@@ -16,6 +17,16 @@ const links = [
 ];
 
 export default function BasicNavigationBar() {
+  // At the top the pills sit inside the hero's clip-path notch (the notch is
+  // their container); once scrolled they float over the image → give them glass.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 4);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
   // The top navbar hiding + the vertical navbar appearing are both driven by the
   // `grid-on` class on <html> (toggled by the About collapse once the card docks),
   // so the nav and the grid frame fade in together — see the CSS below.
@@ -95,83 +106,113 @@ export default function BasicNavigationBar() {
         }
         .navv-links a:hover { color: #fff; letter-spacing: 0.2em; }
 
-        /* Minimal, understated glass — just enough backing for legibility */
-        .nav-logo,
-        .nav-links {
-          background: rgba(8, 8, 10, 0.5);
-          backdrop-filter: blur(14px) saturate(135%);
-          -webkit-backdrop-filter: blur(14px) saturate(135%);
-          border: 1px solid rgba(255, 255, 255, 0.07);
-          border-radius: 12px;
-        }
-
-        .nav-logo { padding: 0.6rem 1.05rem; }
+        /* ── Top nav: quiet editorial type, no pills / glass / badges ──
+           Plain words on the page; difference blending keeps it legible over
+           any part of the image once scrolled. */
+        .navbar { mix-blend-mode: normal; }
+        .navbar.is-scrolled { mix-blend-mode: difference; }
         .nav-logo a {
-          font-family: "Geist Mono", ui-monospace, monospace;
-          font-size: 0.78rem;
-          font-weight: 500;
-          letter-spacing: 0.18em;
-          text-transform: uppercase;
-          color: #f4f4f4;
+          font-family: "Instrument Sans", system-ui, sans-serif;
+          font-size: 0.98rem;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+          color: #f4f1ec;
           text-decoration: none;
-          transition: color 0.2s ease;
+          line-height: 1;
         }
-        .nav-logo a:hover { color: var(--accent-2, #ff2d3f); }
-
+        .nav-logo small {
+          display: block;
+          margin-top: 0.3rem;
+          font-family: "Geist Mono", ui-monospace, monospace;
+          font-size: 0.6rem;
+          font-weight: 400;
+          letter-spacing: 0.08em;
+          color: rgba(244, 241, 236, 0.5);
+        }
         .nav-links {
           display: flex;
-          align-items: center;
-          gap: 0.1rem;
-          padding: 0.35rem 0.4rem;
+          align-items: baseline;
+          gap: 1.6rem;
+          padding-right: 0.4rem;
         }
         .nav-links a {
-          font-family: "Geist Mono", ui-monospace, monospace;
-          font-size: 0.7rem;
+          position: relative;
+          display: inline-block;
+          overflow: hidden;
+          font-family: "Instrument Sans", system-ui, sans-serif;
+          font-size: 0.9rem;
           font-weight: 500;
-          letter-spacing: 0.13em;
-          text-transform: uppercase;
-          color: rgba(255, 255, 255, 0.6);
+          color: rgba(244, 241, 236, 0.72);
           text-decoration: none;
-          padding: 0.45rem 0.7rem;
-          border-radius: 8px;
+          line-height: 1.15;
           white-space: nowrap;
-          transition: color 0.2s ease, background 0.2s ease;
         }
-        .nav-links a:hover {
+        /* hover: the word rolls up and an identical copy rolls in */
+        .nav-links a span { position: relative; display: inline-block; vertical-align: top; transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1); }
+        .nav-links a span::after {
+          content: attr(data-t);
+          position: absolute;
+          left: 0; top: 100%;
           color: #fff;
-          background: rgba(255, 255, 255, 0.06);
         }
+        .nav-links a:hover span { transform: translateY(-100%); }
+        /* Contact: same type, just underlined + an arrow — the one CTA */
+        .nav-links a.nav-cta { color: #f4f1ec; padding-bottom: 2px; }
+        .nav-links a.nav-cta::before {
+          content: "";
+          position: absolute;
+          left: 0; right: 0; bottom: 0;
+          height: 1px;
+          background: currentColor;
+          transform-origin: right;
+          transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1);
+        }
+        .nav-links a.nav-cta:hover::before { transform: scaleX(0); }
+        .nav-arrow { display: inline-block; margin-left: 0.25rem; font-size: 0.8em; }
 
         @media (max-width: 1000px) {
-          .nav-links a { font-size: 0.64rem; padding: 0.4rem 0.5rem; letter-spacing: 0.1em; }
+          .navbar { mix-blend-mode: difference; }
+          .nav-links { gap: 1rem; }
+          .nav-links a { font-size: 0.82rem; }
+          .nav-logo small { display: none; }
         }
         @media (max-width: 680px) {
-          .navbar { gap: 0.5rem; }
-          .nav-logo a { font-size: 0.7rem; letter-spacing: 0.12em; }
+          .navbar { gap: 0.75rem; }
           .nav-links {
+            gap: 0.85rem;
             overflow-x: auto;
-            max-width: 70vw;
+            max-width: 64vw;
             scrollbar-width: none;
-            -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-                    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+            -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+                    mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
           }
           .nav-links::-webkit-scrollbar { display: none; }
         }
       `}</style>
 
-      <nav className="navbar">
+      <nav className={`navbar${scrolled ? " is-scrolled" : ""}`}>
         <div className="nav-logo">
           <a href="#top" onClick={(e) => handleAnchor(e, "#top")}>
             {info.name}
+            <small>Software Engineer</small>
           </a>
         </div>
 
         <div className="nav-links">
-          {links.map((l) => (
-            <a key={l.href} href={l.href} onClick={(e) => handleAnchor(e, l.href)}>
-              {l.label}
-            </a>
-          ))}
+          {links.map((l) => {
+            const cta = l.href === "#contact";
+            return (
+              <a
+                key={l.href}
+                href={l.href}
+                className={cta ? "nav-cta" : undefined}
+                onClick={(e) => handleAnchor(e, l.href)}
+              >
+                <span data-t={l.label}>{l.label}</span>
+                {cta && <i className="nav-arrow" aria-hidden="true">↗</i>}
+              </a>
+            );
+          })}
         </div>
       </nav>
 
